@@ -1,7 +1,6 @@
 #!/bin/bash
 #
 # BakaSU integration for non-GKI 4.14 kernels
-# Manual syscall hooks must already be applied in the kernel source.
 
 export maindir="$(pwd)"
 export outside="${maindir}/.."
@@ -15,7 +14,7 @@ if ! command -v git &> /dev/null; then
     apt-get update && apt-get install -y git || dnf install -y git
 fi
 
-if [ ! -L "drivers/kernelsu" ] && [ ! -d "drivers/kernelsu" ]; then
+if [ ! -L "drivers/kernelsu" ]; then
     echo "[+] Cloning BakaSU repository..."
     curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s -- "$(pwd)"
     
@@ -24,12 +23,13 @@ if [ ! -L "drivers/kernelsu" ] && [ ! -d "drivers/kernelsu" ]; then
         exit 1
     fi
 else
-    echo "[+] BakaSU already integrated, skipping clone."
+    echo "[+] BakaSU already integrated (symlink found), skipping clone."
 fi
 
-if [ ! -f "drivers/kernelsu/Kconfig" ]; then
-    echo "[!] CRITICAL ERROR: drivers/kernelsu/Kconfig not found after setup!"
-    ls -la drivers/
+if [ ! -e "drivers/kernelsu/Kconfig" ]; then
+    echo "[!] CRITICAL ERROR: drivers/kernelsu/Kconfig not found!"
+    echo "    Symlink target: $(readlink drivers/kernelsu 2>/dev/null || echo 'N/A')"
+    ls -la drivers/kernelsu 2>/dev/null || echo "    drivers/kernelsu does not exist"
     exit 1
 fi
 
@@ -39,4 +39,3 @@ sed -i "s/\(CONFIG_LOCALVERSION=\).*/\1\"-BakaSU${KSU_ver}\"/" "${defconfig_file
 
 echo -e "\nincludes BakaSU (non-GKI), ver ${KSU_ver}" >> banner_append
 echo "[+] BakaSU integration complete."
-
