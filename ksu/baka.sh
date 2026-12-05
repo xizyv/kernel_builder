@@ -29,33 +29,26 @@ if [ ! -d ".git" ]; then
     exit 1
 fi
 
-# Add BakaSU as submodule in drivers/kernelsu
-git submodule add https://github.com/Baka-SU/BakaSU.git drivers/kernelsu
-
-if [ $? -ne 0 ]; then
-    echo "[!] ERROR: Failed to add BakaSU as submodule"
-    echo "[!] Trying alternative method..."
+# Try to add as proper submodule first
+if git submodule add https://github.com/Baka-SU/BakaSU.git drivers/kernelsu 2>/dev/null; then
+    echo "[+] BakaSU added as git submodule successfully"
     
-    # Fallback: manual clone and init as submodule
-    git clone --depth=1 https://github.com/Baka-SU/BakaSU.git drivers/kernelsu
+    # Initialize and update
+    git submodule update --init --recursive drivers/kernelsu 2>/dev/null || true
+else
+    echo "[!] Failed to add as submodule, trying manual method..."
+    
+    # Clone with full git history
+    git clone https://github.com/Baka-SU/BakaSU.git drivers/kernelsu
     
     if [ $? -ne 0 ]; then
         echo "[!] ERROR: Failed to clone BakaSU"
         exit 1
     fi
     
-    # Create .git file to make it look like a submodule
-    cd drivers/kernelsu
-    KSU_GIT_DIR="../../.git/modules/drivers/kernelsu"
-    mkdir -p "$KSU_GIT_DIR"
-    mv .git/* "$KSU_GIT_DIR/" 2>/dev/null || true
-    rmdir .git 2>/dev/null || true
-    echo "gitdir: $KSU_GIT_DIR" > .git
-    cd ../..
+    # The cloned directory already has .git, so it should pass the check
+    echo "[+] BakaSU cloned with git history preserved"
 fi
-
-# Initialize and update submodule
-git submodule update --init --recursive drivers/kernelsu 2>/dev/null || true
 
 # Verify the kernel subdirectory exists
 if [ ! -f "drivers/kernelsu/kernel/Kconfig" ]; then
@@ -65,13 +58,16 @@ if [ ! -f "drivers/kernelsu/kernel/Kconfig" ]; then
 fi
 
 # Create symlink from drivers/kernelsu to drivers/kernelsu/kernel
-# This is what setup.sh does and what the build system expects
-if [ -d "drivers/kernelsu/kernel" ]; then
-    # Move kernel contents up one level
-    cp -a drivers/kernelsu/kernel/* drivers/kernelsu/
-    rm -rf drivers/kernelsu/kernel
+# This is what the build system expects
+cd drivers/kernelsu
+if [ -d "kernel" ]; then
+    # Move all kernel contents to parent directory
+    cp -a kernel/* .
+    cp -a kernel/.* . 2>/dev/null || true
+    rm -rf kernel
     echo "[+] Moved kernel code to drivers/kernelsu root"
 fi
+cd ..
 
 # Add to Makefile if not already present
 if ! grep -q "kernelsu" drivers/Makefile; then
@@ -92,6 +88,12 @@ if [ ! -f "drivers/kernelsu/Kconfig" ]; then
     echo "[!] Contents of drivers/kernelsu:"
     ls -la drivers/kernelsu/ 2>/dev/null || echo "  Directory doesn't exist or is empty"
     exit 1
+fi
+
+# Check if .git exists (required by Kbuild)
+if [ ! -d "drivers/kernelsu/.git" ] && [ ! -f "drivers/kernelsu/.git" ]; then
+    echo "[!] WARNING: No .git found in drivers/kernelsu"
+    echo "[!] Kbuild may complain about missing submodule"
 fi
 
 echo "[+] BakaSU Kconfig found successfully"
