@@ -11,28 +11,41 @@ echo "[+] Current directory: $(pwd)"
 echo "[+] Checking for BakaSU..."
 
 if [ ! -e "drivers/kernelsu" ]; then
-    echo "[+] Setting up BakaSU via setup.sh..."
+    echo "[+] Setting up BakaSU manually..."
 
-    curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s -- ""
-    
-    echo "[+] Setup completed. Checking result..."
-    echo "[+] Contents of drivers/:"
-    ls -la drivers/ | grep -i ksu || echo "  No KSU entries found"
-
-    if [ ! -e "drivers/kernelsu" ]; then
-        echo "[!] ERROR: drivers/kernelsu not found after setup!"
-        echo "[!] Checking if KernelSU was cloned to root..."
-        ls -la | grep -i kernelsu || echo "  No KernelSU in root"
-
-        if [ -d "KernelSU/kernel" ]; then
-            echo "[+] Found KernelSU/kernel in root, creating symlink..."
-            ln -sf "../KernelSU/kernel" "drivers/kernelsu"
-            echo "[+] Symlink created manually"
-        else
-            echo "[!] Cannot find KernelSU anywhere. Exiting."
+    if [ ! -d "drivers/kernelsu" ]; then
+        echo "[+] Cloning BakaSU to drivers/kernelsu..."
+        git clone --depth=1 https://github.com/Baka-SU/BakaSU.git drivers/kernelsu
+        
+        if [ $? -ne 0 ]; then
+            echo "[!] ERROR: Failed to clone BakaSU"
             exit 1
         fi
     fi
+
+    if [ ! -f "drivers/kernelsu/kernel/Kconfig" ]; then
+        echo "[!] ERROR: Kconfig not found in drivers/kernelsu/kernel/"
+        ls -la drivers/kernelsu/
+        exit 1
+    fi
+    
+    if [ -d "drivers/kernelsu/kernel" ] && [ ! -L "drivers/kernelsu.tmp" ]; then
+        mv drivers/kernelsu drivers/kernelsu.bak
+        ln -sf kernelsu.bak/kernel drivers/kernelsu
+        echo "[+] Symlink created: drivers/kernelsu -> kernelsu.bak/kernel"
+    fi
+
+    if ! grep -q "kernelsu" drivers/Makefile; then
+        echo "" >> drivers/Makefile
+        echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
+        echo "[+] Modified drivers/Makefile"
+    fi
+
+    if ! grep -q "drivers/kernelsu/Kconfig" drivers/Kconfig; then
+        sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+        echo "[+] Modified drivers/Kconfig"
+    fi
+    
 else
     echo "[+] BakaSU already present in drivers/kernelsu"
 fi
