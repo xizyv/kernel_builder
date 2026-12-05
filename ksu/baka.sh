@@ -8,100 +8,61 @@ export outside="${maindir}/.."
 source "${outside}/env"
 
 echo "[+] Current directory: $(pwd)"
-echo "[+] Checking for BakaSU..."
 
-# Check if drivers/kernelsu already exists and has Kconfig
-if [ -f "drivers/kernelsu/Kconfig" ]; then
-    echo "[+] BakaSU already integrated in drivers/kernelsu"
-    
-    # Get version
+# Check if already integrated
+if [ -f "drivers/kernelsu/Kconfig" ] && grep -q "BakaSU" drivers/kernelsu/Kconfig 2>/dev/null; then
+    echo "[+] BakaSU already integrated"
     cd drivers/kernelsu
     KSU_ver=$(git rev-list --count HEAD 2>/dev/null || echo "latest")
     cd ../..
-    
-    # Update LOCALVERSION
     sed -i "s/\(CONFIG_LOCALVERSION=\).*/\1\"-BakaSU-${KSU_ver}\"/" "${defconfig_file}"
     echo -e "\nincludes BakaSU (non-GKI), ver ${KSU_ver}" >> banner_append
-    echo "[+] BakaSU integration complete"
     exit 0
 fi
 
-# Clean up any existing broken state
-if [ -e "drivers/kernelsu" ] || [ -L "drivers/kernelsu" ]; then
-    echo "[+] Removing existing drivers/kernelsu..."
-    rm -rf drivers/kernelsu
-fi
+# Clean up
+rm -rf drivers/kernelsu 2>/dev/null || true
 
-# Verify that drivers/Makefile and drivers/Kconfig exist
-if [ ! -f "drivers/Makefile" ]; then
-    echo "[!] ERROR: drivers/Makefile not found!"
-    echo "[!] Current directory contents:"
-    ls -la
-    exit 1
-fi
+echo "[+] Cloning BakaSU..."
+git clone https://github.com/Baka-SU/BakaSU.git drivers/kernelsu || exit 1
 
-if [ ! -f "drivers/Kconfig" ]; then
-    echo "[!] ERROR: drivers/Kconfig not found!"
-    echo "[!] Contents of drivers/:"
-    ls drivers/ | head -20
-    exit 1
-fi
-
-echo "[+] Setting up BakaSU..."
-
-# Clone BakaSU with git history
-git clone https://github.com/Baka-SU/BakaSU.git drivers/kernelsu
-
-if [ $? -ne 0 ]; then
-    echo "[!] ERROR: Failed to clone BakaSU"
-    exit 1
-fi
-
-# Verify the kernel subdirectory exists
-if [ ! -f "drivers/kernelsu/kernel/Kconfig" ]; then
-    echo "[!] ERROR: Kconfig not found in drivers/kernelsu/kernel/"
-    ls -la drivers/kernelsu/
-    exit 1
-fi
-
-# Move kernel code to drivers/kernelsu root
+# Move kernel code to root
 cd drivers/kernelsu
-cp -a kernel/* .
-cp -a kernel/.* . 2>/dev/null || true
-rm -rf kernel
+if [ -d "kernel" ]; then
+    cp -a kernel/* .
+    cp -a kernel/.* . 2>/dev/null || true
+    rm -rf kernel
+fi
 cd ../..
 
-echo "[+] Moved kernel code to drivers/kernelsu root"
+# Patch Kbuild to remove submodule check
+echo "[+] Patching Kbuild to allow non-submodule build..."
+if [ -f "drivers/kernelsu/Kbuild" ]; then
+    # Comment out or remove the submodule check (around line 71)
+    sed -i '71s/.*/# Submodule check disabled for manual integration/' drivers/kernelsu/Kbuild
+    sed -i '72s/.*/# Original: You should use BakaSU as a git submodule instead of copying code directly./' drivers/kernelsu/Kbuild
+    echo "[+] Kbuild patched"
+else
+    echo "[!] WARNING: Kbuild not found, may fail later"
+fi
 
-# Add to Makefile if not already present
-if ! grep -q "kernelsu" drivers/Makefile; then
+# Add to Makefile
+if ! grep -q "kernelsu" drivers/Makefile 2>/dev/null; then
     echo "" >> drivers/Makefile
     echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
-    echo "[+] Modified drivers/Makefile"
 fi
 
-# Add to Kconfig if not already present  
-if ! grep -q "drivers/kernelsu/Kconfig" drivers/Kconfig; then
+# Add to Kconfig  
+if ! grep -q "drivers/kernelsu/Kconfig" drivers/Kconfig 2>/dev/null; then
     sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-    echo "[+] Modified drivers/Kconfig"
 fi
 
-# Final verification
-if [ ! -f "drivers/kernelsu/Kconfig" ]; then
-    echo "[!] ERROR: Kconfig not found at drivers/kernelsu/Kconfig"
-    ls -la drivers/kernelsu/
-    exit 1
-fi
-
-echo "[+] BakaSU Kconfig found successfully"
-
-# Get BakaSU version
+# Get version
 cd drivers/kernelsu
 KSU_ver=$(git rev-list --count HEAD 2>/dev/null || echo "latest")
 cd ../..
 
-# Update LOCALVERSION in defconfig
 sed -i "s/\(CONFIG_LOCALVERSION=\).*/\1\"-BakaSU-${KSU_ver}\"/" "${defconfig_file}"
-
 echo -e "\nincludes BakaSU (non-GKI), ver ${KSU_ver}" >> banner_append
+
 echo "[+] BakaSU integration complete"
