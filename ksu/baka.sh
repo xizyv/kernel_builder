@@ -10,44 +10,51 @@ source "${outside}/env"
 echo "[+] Current directory: $(pwd)"
 echo "[+] Checking for BakaSU..."
 
+# Check if drivers/kernelsu already exists and has Kconfig
+if [ -f "drivers/kernelsu/Kconfig" ]; then
+    echo "[+] BakaSU already integrated in drivers/kernelsu"
+    
+    # Get version
+    cd drivers/kernelsu
+    KSU_ver=$(git rev-list --count HEAD 2>/dev/null || echo "latest")
+    cd ../..
+    
+    # Update LOCALVERSION
+    sed -i "s/\(CONFIG_LOCALVERSION=\).*/\1\"-BakaSU-${KSU_ver}\"/" "${defconfig_file}"
+    echo -e "\nincludes BakaSU (non-GKI), ver ${KSU_ver}" >> banner_append
+    echo "[+] BakaSU integration complete"
+    exit 0
+fi
+
 # Clean up any existing broken state
 if [ -e "drivers/kernelsu" ] || [ -L "drivers/kernelsu" ]; then
     echo "[+] Removing existing drivers/kernelsu..."
     rm -rf drivers/kernelsu
 fi
 
-# Remove from Makefile/Kconfig if previously added
-sed -i '/kernelsu/d' drivers/Makefile 2>/dev/null || true
-sed -i '/drivers\/kernelsu\/Kconfig/d' drivers/Kconfig 2>/dev/null || true
-
-# Apply BakaSU setup as git submodule
-echo "[+] Setting up BakaSU as git submodule..."
-
-# Initialize git if not already a repo
-if [ ! -d ".git" ]; then
-    echo "[!] ERROR: Kernel source is not a git repository"
+# Verify that drivers/Makefile and drivers/Kconfig exist
+if [ ! -f "drivers/Makefile" ]; then
+    echo "[!] ERROR: drivers/Makefile not found!"
+    echo "[!] Current directory contents:"
+    ls -la
     exit 1
 fi
 
-# Try to add as proper submodule first
-if git submodule add https://github.com/Baka-SU/BakaSU.git drivers/kernelsu 2>/dev/null; then
-    echo "[+] BakaSU added as git submodule successfully"
-    
-    # Initialize and update
-    git submodule update --init --recursive drivers/kernelsu 2>/dev/null || true
-else
-    echo "[!] Failed to add as submodule, trying manual method..."
-    
-    # Clone with full git history
-    git clone https://github.com/Baka-SU/BakaSU.git drivers/kernelsu
-    
-    if [ $? -ne 0 ]; then
-        echo "[!] ERROR: Failed to clone BakaSU"
-        exit 1
-    fi
-    
-    # The cloned directory already has .git, so it should pass the check
-    echo "[+] BakaSU cloned with git history preserved"
+if [ ! -f "drivers/Kconfig" ]; then
+    echo "[!] ERROR: drivers/Kconfig not found!"
+    echo "[!] Contents of drivers/:"
+    ls drivers/ | head -20
+    exit 1
+fi
+
+echo "[+] Setting up BakaSU..."
+
+# Clone BakaSU with git history
+git clone https://github.com/Baka-SU/BakaSU.git drivers/kernelsu
+
+if [ $? -ne 0 ]; then
+    echo "[!] ERROR: Failed to clone BakaSU"
+    exit 1
 fi
 
 # Verify the kernel subdirectory exists
@@ -57,17 +64,14 @@ if [ ! -f "drivers/kernelsu/kernel/Kconfig" ]; then
     exit 1
 fi
 
-# Create symlink from drivers/kernelsu to drivers/kernelsu/kernel
-# This is what the build system expects
+# Move kernel code to drivers/kernelsu root
 cd drivers/kernelsu
-if [ -d "kernel" ]; then
-    # Move all kernel contents to parent directory
-    cp -a kernel/* .
-    cp -a kernel/.* . 2>/dev/null || true
-    rm -rf kernel
-    echo "[+] Moved kernel code to drivers/kernelsu root"
-fi
-cd ..
+cp -a kernel/* .
+cp -a kernel/.* . 2>/dev/null || true
+rm -rf kernel
+cd ../..
+
+echo "[+] Moved kernel code to drivers/kernelsu root"
 
 # Add to Makefile if not already present
 if ! grep -q "kernelsu" drivers/Makefile; then
@@ -85,15 +89,8 @@ fi
 # Final verification
 if [ ! -f "drivers/kernelsu/Kconfig" ]; then
     echo "[!] ERROR: Kconfig not found at drivers/kernelsu/Kconfig"
-    echo "[!] Contents of drivers/kernelsu:"
-    ls -la drivers/kernelsu/ 2>/dev/null || echo "  Directory doesn't exist or is empty"
+    ls -la drivers/kernelsu/
     exit 1
-fi
-
-# Check if .git exists (required by Kbuild)
-if [ ! -d "drivers/kernelsu/.git" ] && [ ! -f "drivers/kernelsu/.git" ]; then
-    echo "[!] WARNING: No .git found in drivers/kernelsu"
-    echo "[!] Kbuild may complain about missing submodule"
 fi
 
 echo "[+] BakaSU Kconfig found successfully"
