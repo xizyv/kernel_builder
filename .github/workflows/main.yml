@@ -1,42 +1,42 @@
-name: A51 Building kernel
+name: A51 Building Kernel
 
 on:
   workflow_dispatch:
     inputs:
       COMPILER:
-        description: 'compiler (file name in toolchains/ without .sh)'
+        description: 'Compiler (filename in toolchains/ without .sh)'
         required: true
         default: 'Proton-Clang'
       KREPO:
-        description: 'kernel repo'
+        description: 'Kernel source repository URL'
         required: true
         default: 'https://github.com/xizyv/whitesu_kernel_samsung_universal9611'
       KBRANCH:
-        description: 'kernel branch'
+        description: 'Kernel source branch (e.g., A17 for WhiteSU, bakaKernel for BakaSU)'
         required: true
-        default: 'A17'
+        default: 'bakaKernel' 
       DCFG:
-        description: 'defconfig file name'
+        description: 'Defconfig filename'
         required: true
         default: 'exynos9611-a51_defconfig'
       KSU:
-        description: 'WhiteSU: non-root = clean kernel, white = with WhiteSU, both = build both'
+        description: 'Root solution to integrate'
         type: choice
         options:
           - non-root
           - white
-          - both
-        default: non-root
+          - baka
+        default: 'non-root'
       SUFFIX:
-        description: 'suffix for the zip filename'
+        description: 'Suffix for the zip filename'
         required: false
         default: ''
       NOTES:
-        description: 'notes to send to telegram'
+        description: 'Notes to send to telegram'
         required: false
         default: ''
       CONTAINER:
-        description: 'build container image'
+        description: 'Build container image'
         required: true
         default: 'ubuntu:22.04'
 
@@ -61,12 +61,11 @@ jobs:
     defaults:
       run:
         shell: bash
-
     steps:
-      - name: checkout builder
+      - name: Checkout builder
         uses: actions/checkout@v4
 
-      - name: init build env
+      - name: Init build env
         run: |
           if command -v dnf >/dev/null 2>&1; then
             dnf group install development-tools -y
@@ -82,7 +81,7 @@ jobs:
           git config --global user.name "John Doe"
           git config --global user.email "idk@example.com"
 
-      - name: start
+      - name: Start
         run: |
           echo WORKFLOW_START=$(date +"%s") >> $GITHUB_ENV
           bash tg_utils.sh msg "gh $RUN_NUM: workflow started (KSU mode: $PATCH_KSU)"
@@ -90,39 +89,38 @@ jobs:
             bash tg_utils.sh msg "gh $RUN_NUM: $NOTE"
           fi
 
-      - name: clone kernel source
+      - name: Clone kernel source
         run: git clone --depth=1 --single-branch "$REPO" -b "$KERNEL_BRANCH" kernel
 
-      - name: print kernel info
+      - name: Print kernel info
         run: |
           cd kernel
           source ../env
           bash ../tg_utils.sh msg "gh $RUN_NUM: kernel: ${kernel_name} ${kernel_ver}%nlgh $RUN_NUM: head: ${kernel_head}%nlgh $RUN_NUM: defconfig: ${defconfig}"
 
-      - name: compile
+      - name: Compile
         run: |
           cd kernel
           case "$PATCH_KSU" in
             "non-root" )
               bash ../build.sh "$COMPILERS"
-            ;;
+              ;;
             "white" )
               bash ../ksu/white.sh
               bash ../build.sh "$COMPILERS"
-            ;;
-            "both" )
+              ;;
+            "baka" )
+              bash ../ksu/baka.sh
               bash ../build.sh "$COMPILERS"
-              bash ../ksu/white.sh
-              bash ../build.sh "$COMPILERS"
-            ;;
+              ;;
           esac
 
-      - name: show first errors
+      - name: Show first errors
         if: ${{ failure() }}
         run: |
           grep -nE "error:|undefined reference|No such file|\*\*\* \[" kernel/*.log | head -30 || true
 
-      - name: upload to telegram
+      - name: Upload to telegram
         run: |
           cd kernel
           for file in *.zip ; do
@@ -133,7 +131,7 @@ jobs:
           done
           true
 
-      - name: upload kernel zip
+      - name: Upload kernel zip
         uses: actions/upload-artifact@v4
         with:
           name: kernel-a51-${{ github.run_number }}
@@ -141,7 +139,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      - name: upload build log
+      - name: Upload build log
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
@@ -149,7 +147,7 @@ jobs:
           path: kernel/*.log
           if-no-files-found: ignore
 
-      - name: finish
+      - name: Finish
         if: ${{ always() }}
         run: |
           WDIFF=$(( $(date +"%s") - WORKFLOW_START ))
